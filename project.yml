@@ -1,0 +1,18 @@
+name: DBDMGamepad
+options:
+  bundleIdPrefix: com.local
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  DBDMGamepad:
+    type: application
+    platform: iOS
+    sources:
+      - DBDMGamepad
+    info:
+      path: DBDMGamepad/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.dbdmgamepad
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
