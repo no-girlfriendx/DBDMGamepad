@@ -1,0 +1,40 @@
+name: Build DBDM Pad Unsigned IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Archive unsigned app
+        run: |
+          xcodebuild archive \
+            -project DBDMGamepad.xcodeproj \
+            -scheme DBDMGamepad \
+            -configuration Release \
+            -archivePath build/DBDMGamepad.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package IPA
+        run: |
+          mkdir -p build/Payload
+          cp -r build/DBDMGamepad.xcarchive/Products/Applications/*.app build/Payload/
+          cd build
+          zip -r DBDMGamepad-unsigned.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DBDMGamepad-unsigned-ipa
+          path: build/DBDMGamepad-unsigned.ipa
