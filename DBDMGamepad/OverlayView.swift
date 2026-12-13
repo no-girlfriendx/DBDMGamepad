@@ -4,6 +4,7 @@ struct OverlayView: View {
     @ObservedObject var bridge: GamepadBridge
 
     @AppStorage("cameraSensitivity") private var cameraSensitivity: Double = 0.04
+    @State private var showPad = false
     @State private var showTuner = false
 
     @State private var stickOrigin: CGPoint?
@@ -33,125 +34,136 @@ struct OverlayView: View {
             let activeOrigin = stickOrigin ?? defaultStickPos
 
             ZStack {
-                // Left half: floating movement stick zone with 360° auto-sprint
-                Color.clear
-                    .contentShape(Rectangle())
-                    .frame(width: geo.size.width * 0.42, height: geo.size.height)
-                    .position(x: geo.size.width * 0.21, y: geo.size.height * 0.5)
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                if stickOrigin == nil {
-                                    stickOrigin = value.startLocation
+                if showPad {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .frame(width: geo.size.width * 0.42, height: geo.size.height)
+                        .position(x: geo.size.width * 0.21, y: geo.size.height * 0.5)
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { value in
+                                    if stickOrigin == nil {
+                                        stickOrigin = value.startLocation
+                                    }
+                                    let origin = stickOrigin ?? value.startLocation
+                                    let dx = value.location.x - origin.x
+                                    let dy = value.location.y - origin.y
+                                    let dist = hypot(dx, dy)
+                                    let scale = dist > stickRadius ? stickRadius / dist : 1
+                                    stickOffset = CGSize(width: dx * scale, height: dy * scale)
+
+                                    let shouldSprint = dist >= sprintLockThreshold
+                                    if shouldSprint != isAutoSprinting {
+                                        isAutoSprinting = shouldSprint
+                                        bridge.setButton(4, pressed: shouldSprint)
+                                    }
+
+                                    bridge.setLeftStick(
+                                        x: Double(stickOffset.width / stickRadius),
+                                        y: Double(stickOffset.height / stickRadius)
+                                    )
                                 }
-                                let origin = stickOrigin ?? value.startLocation
-                                let dx = value.location.x - origin.x
-                                let dy = value.location.y - origin.y
-                                let dist = hypot(dx, dy)
-                                let scale = dist > stickRadius ? stickRadius / dist : 1
-                                stickOffset = CGSize(width: dx * scale, height: dy * scale)
-
-                                let shouldSprint = dist >= sprintLockThreshold
-                                if shouldSprint != isAutoSprinting {
-                                    isAutoSprinting = shouldSprint
-                                    bridge.setButton(4, pressed: shouldSprint) // LB / L1: Sprint
+                                .onEnded { _ in
+                                    stickOrigin = nil
+                                    stickOffset = .zero
+                                    if isAutoSprinting {
+                                        isAutoSprinting = false
+                                        bridge.setButton(4, pressed: false)
+                                    }
+                                    bridge.setLeftStick(x: 0, y: 0)
                                 }
-
-                                bridge.setLeftStick(
-                                    x: Double(stickOffset.width / stickRadius),
-                                    y: Double(stickOffset.height / stickRadius)
-                                )
-                            }
-                            .onEnded { _ in
-                                stickOrigin = nil
-                                stickOffset = .zero
-                                if isAutoSprinting {
-                                    isAutoSprinting = false
-                                    bridge.setButton(4, pressed: false)
-                                }
-                                bridge.setLeftStick(x: 0, y: 0)
-                            }
-                    )
-
-                // Right half: open relative camera swipe zone
-                Color.clear
-                    .contentShape(Rectangle())
-                    .frame(width: geo.size.width * 0.58, height: geo.size.height)
-                    .position(x: geo.size.width * 0.71, y: geo.size.height * 0.5)
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                handleCameraDrag(value)
-                            }
-                            .onEnded { _ in
-                                camResetWork?.cancel()
-                                lastCameraPoint = nil
-                                smoothCamX = 0
-                                smoothCamY = 0
-                                bridge.setRightStick(x: 0, y: 0)
-                            }
-                    )
-                // Visual movement joystick (follows thumb while touching left half)
-                ZStack {
-                    Image(systemName: "figure.run")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(isAutoSprinting ? .red : .white.opacity(hudOpacity))
-                        .offset(y: -(stickRadius + 24))
-
-                    Circle()
-                        .stroke(
-                            isAutoSprinting ? Color.red.opacity(0.85) : Color.white.opacity(hudOpacity),
-                            lineWidth: 2
                         )
-                        .frame(width: stickRadius * 2, height: stickRadius * 2)
 
-                    Circle()
-                        .fill(Color.white.opacity(hudOpacity))
-                        .frame(width: 44, height: 44)
-                        .offset(stickOffset)
-                }
-                .allowsHitTesting(false)
-                .position(activeOrigin)
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .frame(width: geo.size.width * 0.58, height: geo.size.height)
+                        .position(x: geo.size.width * 0.71, y: geo.size.height * 0.5)
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { value in
+                                    handleCameraDrag(value)
+                                }
+                                .onEnded { _ in
+                                    camResetWork?.cancel()
+                                    lastCameraPoint = nil
+                                    smoothCamX = 0
+                                    smoothCamY = 0
+                                    bridge.setRightStick(x: 0, y: 0)
+                                }
+                        )
+                    ZStack {
+                        Image(systemName: "figure.run")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(isAutoSprinting ? .red : .white.opacity(hudOpacity))
+                            .offset(y: -(stickRadius + 24))
 
-                // Primary context action (X / Square: Repair, Heal, Unhook)
-                holdIconButton(systemName: "hand.raised.fill", index: 2, size: 74)
-                    .position(x: geo.size.width - 96, y: geo.size.height - 96)
+                        Circle()
+                            .stroke(
+                                isAutoSprinting ? Color.red.opacity(0.85) : Color.white.opacity(hudOpacity),
+                                lineWidth: 2
+                            )
+                            .frame(width: stickRadius * 2, height: stickRadius * 2)
 
-                // Secondary action (A / Cross: Vault, Pallet drop)
-                holdIconButton(systemName: "arrow.up.forward.square.fill", index: 0, size: 54)
-                    .position(x: geo.size.width - 84, y: geo.size.height - 184)
+                        Circle()
+                            .fill(Color.white.opacity(hudOpacity))
+                            .frame(width: 44, height: 44)
+                            .offset(stickOffset)
+                    }
+                    .allowsHitTesting(false)
+                    .position(activeOrigin)
 
-                // Item use (RT / R2: Flashlight, Med-Kit, Toolbox)
-                holdIconButton(systemName: "flashlight.on.fill", index: 7, size: 54)
-                    .position(x: geo.size.width - 178, y: geo.size.height - 160)
+                    holdIconButton(systemName: "hand.raised.fill", index: 2, size: 74)
+                        .position(x: geo.size.width - 96, y: geo.size.height - 96)
 
-                // Dedicated skill-check tap button (LB / L1)
-                holdIconButton(systemName: "circle.dotted.circle", index: 4, size: 56)
-                    .position(x: geo.size.width - 188, y: geo.size.height - 82)
+                    holdIconButton(systemName: "arrow.up.forward.square.fill", index: 0, size: 54)
+                        .position(x: geo.size.width - 84, y: geo.size.height - 184)
 
-                // Crouch toggle (RB / R1)
-                Button {
-                    isCrouching.toggle()
-                    bridge.setButton(5, pressed: isCrouching)
-                } label: {
-                    circleIcon("figure.fall", active: isCrouching, size: 48)
-                }
-                .position(x: geo.size.width - 260, y: geo.size.height - 72)
+                    holdIconButton(systemName: "flashlight.on.fill", index: 7, size: 54)
+                        .position(x: geo.size.width - 178, y: geo.size.height - 160)
 
-                // Compact top-right sensitivity toggle
-                VStack(alignment: .trailing, spacing: 6) {
+                    holdIconButton(systemName: "circle.dotted.circle", index: 4, size: 56)
+                        .position(x: geo.size.width - 188, y: geo.size.height - 82)
+
                     Button {
-                        showTuner.toggle()
+                        isCrouching.toggle()
+                        bridge.setButton(5, pressed: isCrouching)
                     } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 14, weight: .semibold))
-                            .frame(width: 34, height: 34)
-                            .background(Color.black.opacity(0.45))
-                            .foregroundColor(.white)
-                            .clipShape(Circle())
+                        circleIcon("figure.fall", active: isCrouching, size: 48)
+                    }
+                    .position(x: geo.size.width - 260, y: geo.size.height - 72)
+                }
+
+                VStack(alignment: .trailing, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Button {
+                            showPad.toggle()
+                            if !showPad {
+                                resetAllInputs()
+                            }
+                        } label: {
+                            Image(systemName: showPad ? "gamecontroller.fill" : "gamecontroller")
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(width: 34, height: 34)
+                                .background(showPad ? Color.red.opacity(0.65) : Color.black.opacity(0.45))
+                                .foregroundColor(.white)
+                                .clipShape(Circle())
+                        }
+
+                        if showPad {
+                            Button {
+                                showTuner.toggle()
+                            } label: {
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .frame(width: 34, height: 34)
+                                    .background(Color.black.opacity(0.45))
+                                    .foregroundColor(.white)
+                                    .clipShape(Circle())
+                            }
+                        }
                     }
 
-                    if showTuner {
+                    if showPad && showTuner {
                         HStack(spacing: 8) {
                             Text(String(format: "%.3f", cameraSensitivity))
                                 .font(.caption2.monospacedDigit())
@@ -165,10 +177,27 @@ struct OverlayView: View {
                         .cornerRadius(10)
                     }
                 }
-                .position(x: geo.size.width - (showTuner ? 110 : 38), y: 34)
+                .position(x: geo.size.width - (showTuner ? 110 : 58), y: 34)
             }
         }
         .ignoresSafeArea()
+    }
+
+    private func resetAllInputs() {
+        showTuner = false
+        stickOrigin = nil
+        stickOffset = .zero
+        isAutoSprinting = false
+        isCrouching = false
+        camResetWork?.cancel()
+        lastCameraPoint = nil
+        smoothCamX = 0
+        smoothCamY = 0
+        bridge.setLeftStick(x: 0, y: 0)
+        bridge.setRightStick(x: 0, y: 0)
+        for index in [0, 2, 4, 5, 7] {
+            bridge.setButton(index, pressed: false)
+        }
     }
 
     private func handleCameraDrag(_ value: DragGesture.Value) {
