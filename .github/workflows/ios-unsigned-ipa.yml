@@ -1,6 +1,9 @@
 name: Build DBDM Pad Unsigned IPA
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
